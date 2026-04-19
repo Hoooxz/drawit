@@ -1,11 +1,11 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Send, User, Bot, Paperclip, Loader2, Zap, Brain, Eye, Check, X } from 'lucide-react'
-import { useChatStore, useDocumentStore } from '../store'
+import { useChatStore, useDocumentStore, useHistoryStore } from '../store'
 import { aiService, EXPERT_CONFIRMATION_TOKEN } from '../services/aiService'
 import { compilePatches } from '../utils/patchCompiler'
 import { buildSnapshot } from '../utils/snapshotBuilder'
 import type { ChatMessage, PatchProposal } from '../types'
-import { architectureTemplate, flowchartTemplate } from '../utils/templates'
+import { architectureTemplate, blankDiagram, flowchartTemplate } from '../utils/templates'
 
 let messageIdCounter = 0
 const genId = () => `msg-${++messageIdCounter}`
@@ -22,8 +22,9 @@ function formatPatchPreview(patches: PatchProposal): string[] {
 }
 
 export default function ChatPanel(): React.JSX.Element {
-  const { messages, mode, isLoading, addMessage, setMode, setLoading } = useChatStore()
-  const { xml, selectedIds, lockedIds, setXml } = useDocumentStore()
+  const { messages, mode, isLoading, addMessage, setMode, setLoading, updateMessage } = useChatStore()
+  const { xml, selectedIds, lockedIds, setXml, loadXml } = useDocumentStore()
+  const { versions, addVersion } = useHistoryStore()
   const [input, setInput] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -32,9 +33,11 @@ export default function ChatPanel(): React.JSX.Element {
   }, [messages])
 
   const handleApplyPatches = useCallback((message: ChatMessage) => {
-    if (!message.patches || !xml) return
+    if (!message.patches || message.status === 'applied') return
+
+    const baseXml = xml || blankDiagram()
     const { newXml, results } = compilePatches(
-      xml,
+      baseXml,
       message.patches.graphPatches,
       message.patches.propertyPatches,
       message.patches.editorCommands,
@@ -48,14 +51,23 @@ export default function ChatPanel(): React.JSX.Element {
       })
       return
     }
+
     setXml(newXml)
+    updateMessage(message.id, { status: 'applied' })
+    addVersion({
+      timestamp: Date.now(),
+      trigger: 'ai',
+      intent: message.content,
+      patches: message.patches,
+      snapshot: newXml,
+    })
     addMessage({
       id: genId(),
       role: 'system',
       content: '补丁已应用。',
       timestamp: Date.now(),
     })
-  }, [xml, setXml, addMessage])
+  }, [addMessage, addVersion, setXml, updateMessage, xml])
 
   const handleSend = async () => {
     if (!input.trim() || isLoading) return
@@ -73,7 +85,7 @@ export default function ChatPanel(): React.JSX.Element {
     const lower = userMsg.content.toLowerCase()
     if (lower.includes('architecture') || lower.includes('架构')) {
       const template = architectureTemplate()
-      setXml(template)
+      loadXml(template)
       addMessage({
         id: genId(),
         role: 'assistant',
@@ -85,7 +97,7 @@ export default function ChatPanel(): React.JSX.Element {
     }
     if (lower.includes('flowchart') || lower.includes('流程')) {
       const template = flowchartTemplate()
-      setXml(template)
+      loadXml(template)
       addMessage({
         id: genId(),
         role: 'assistant',
@@ -98,11 +110,11 @@ export default function ChatPanel(): React.JSX.Element {
 
     try {
       const context = buildSnapshot({
-        xml,
+        xml: xml || blankDiagram(),
         selectedIds,
         lockedIds,
-        chatHistory: messages.slice(-4).map((m) => ({ role: m.role, content: m.content })),
-        recentVersions: [],
+        chatHistory: [...messages, userMsg].slice(-5).map((m) => ({ role: m.role, content: m.content })),
+        recentVersions: versions.slice(-5).map((version) => ({ id: version.id, intent: version.intent })),
       })
 
       const isExpertConfirm = mode === 'expert' && userMsg.content.includes('确认')
@@ -124,7 +136,7 @@ ${EXPERT_CONFIRMATION_TOKEN}` : context,
       }
       addMessage(aiMsg)
 
-      if (mode === 'quick' && response.patches && xml) {
+      if (mode === 'quick' && response.patches) {
         handleApplyPatches(aiMsg)
       }
     } catch (error) {
@@ -149,21 +161,30 @@ ${EXPERT_CONFIRMATION_TOKEN}` : context,
       })
       return
     }
-    const result = await window.electronAPI.openFile()
-    if (result.canceled || !result.content) return
-    if (result.filePath?.endsWith('.drawio') || result.filePath?.endsWith('.xml')) {
-      setXml(result.content)
+    try {
+      const result = await window.electronAPI.openFile()
+      if (result.canceled || !result.content) return
+      if (result.filePath?.endsWith('.drawio') || result.filePath?.endsWith('.xml')) {
+        loadXml(result.content)
+        addMessage({
+          id: genId(),
+          role: 'system',
+          content: `已加载图表: ${result.filePath}`,
+          timestamp: Date.now(),
+        })
+      } else {
+        addMessage({
+          id: genId(),
+          role: 'user',
+          content: `[文件: ${result.filePath}]\n${result.content.slice(0, 2000)}`,
+          timestamp: Date.now(),
+        })
+      }
+    } catch (error) {
       addMessage({
         id: genId(),
         role: 'system',
-        content: `已加载图表: ${result.filePath}`,
-        timestamp: Date.now(),
-      })
-    } else {
-      addMessage({
-        id: genId(),
-        role: 'user',
-        content: `[文件: ${result.filePath}]\n${result.content.slice(0, 2000)}`,
+        content: `文件读取失败: ${String(error)}`,
         timestamp: Date.now(),
       })
     }
@@ -236,7 +257,10 @@ ${EXPERT_CONFIRMATION_TOKEN}` : context,
                   </button>
                   <button
                     type="button"
-                    onClick={() => addMessage({ id: genId(), role: 'system', content: '已忽略此补丁。', timestamp: Date.now() })}
+                    onClick={() => {
+                      updateMessage(m.id, { status: 'ignored' })
+                      addMessage({ id: genId(), role: 'system', content: '已忽略此补丁。', timestamp: Date.now() })
+                    }}
                     className="flex items-center gap-1 px-2 py-1 bg-gray-600/20 text-gray-300 rounded text-xs hover:bg-gray-600/30"
                   >
                     <X size={12} /> 忽略

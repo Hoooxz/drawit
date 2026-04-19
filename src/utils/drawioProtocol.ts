@@ -1,6 +1,7 @@
 const DRAWIO_ORIGIN = 'https://embed.diagrams.net'
 
 type DrawioActionMessage =
+  | { action: 'configure'; config: Record<string, unknown> }
   | { action: 'load'; xml: string; autosave: 0; modified: string }
   | { action: 'export'; format: 'xml' | 'png' | 'svg'; spinKey: string; xml?: string }
   | { action: 'select'; ids: string[] }
@@ -8,7 +9,7 @@ type DrawioActionMessage =
   | { action: 'unlock'; ids: string[] }
   | { action: 'zoomIn' }
   | { action: 'zoomOut' }
-  | { action: 'resetView' }
+  | { action: 'fit' }
 
 interface DrawioEventBase {
   event?: string
@@ -18,6 +19,7 @@ interface DrawioExportEvent extends DrawioEventBase {
   event: 'export'
   data?: string
   xml?: string
+  spinKey?: string
 }
 
 interface DrawioSaveEvent extends DrawioEventBase {
@@ -32,9 +34,11 @@ interface DrawioSelectEvent extends DrawioEventBase {
 }
 
 type DrawioInboundMessage = DrawioEventBase | DrawioExportEvent | DrawioSaveEvent | DrawioSelectEvent
+type Unsubscribe = () => void
 
 export interface DrawioAPI {
   init(iframe: HTMLIFrameElement): void
+  destroy(): void
   load(xml: string): Promise<void>
   getXml(): Promise<string>
   setXml(xml: string): Promise<void>
@@ -45,9 +49,9 @@ export interface DrawioAPI {
   zoomOut(): void
   resetView(): void
   export(format: 'png' | 'svg' | 'xml'): Promise<string>
-  onInit(callback: () => void): void
-  onSave(callback: (xml: string) => void): void
-  onSelect(callback: (ids: string[]) => void): void
+  onInit(callback: () => void): Unsubscribe
+  onSave(callback: (xml: string) => void): Unsubscribe
+  onSelect(callback: (ids: string[]) => void): Unsubscribe
 }
 
 type QueueTask = () => void
@@ -86,23 +90,40 @@ class DrawioProtocol implements DrawioAPI {
       return
     }
 
-    window.removeEventListener('message', this.boundMessageHandler)
+    this.destroy()
     this.iframe = iframe
     this.ready = false
     this.queue = []
     window.addEventListener('message', this.boundMessageHandler)
   }
 
-  public onInit(callback: () => void): void {
+  public destroy(): void {
+    window.removeEventListener('message', this.boundMessageHandler)
+    this.iframe = null
+    this.ready = false
+    this.queue = []
+    this.exportResolvers.clear()
+  }
+
+  public onInit(callback: () => void): Unsubscribe {
     this.initCallbacks.add(callback)
+    return () => {
+      this.initCallbacks.delete(callback)
+    }
   }
 
-  public onSave(callback: (xml: string) => void): void {
+  public onSave(callback: (xml: string) => void): Unsubscribe {
     this.saveCallbacks.add(callback)
+    return () => {
+      this.saveCallbacks.delete(callback)
+    }
   }
 
-  public onSelect(callback: (ids: string[]) => void): void {
+  public onSelect(callback: (ids: string[]) => void): Unsubscribe {
     this.selectCallbacks.add(callback)
+    return () => {
+      this.selectCallbacks.delete(callback)
+    }
   }
 
   public async load(xml: string): Promise<void> {
@@ -156,7 +177,7 @@ class DrawioProtocol implements DrawioAPI {
 
   public resetView(): void {
     void this.enqueue(() => {
-      this.postMessage({ action: 'resetView' })
+      this.postMessage({ action: 'fit' })
     })
   }
 
@@ -176,6 +197,14 @@ class DrawioProtocol implements DrawioAPI {
 
     const message = parseMessage(event.data)
     if (!message?.event) {
+      return
+    }
+
+    if (message.event === 'configure') {
+      this.postMessage({
+        action: 'configure',
+        config: {},
+      })
       return
     }
 
@@ -209,21 +238,29 @@ class DrawioProtocol implements DrawioAPI {
 
     if (message.event === 'export') {
       const exportEvent = message as DrawioExportEvent
-      const resolver = this.findLatestExportResolver()
+      const resolver = this.findExportResolver(exportEvent.spinKey)
       if (resolver) {
         resolver(exportEvent.data ?? exportEvent.xml ?? '')
       }
     }
   }
 
-  private findLatestExportResolver(): ((value: string) => void) | null {
+  private findExportResolver(spinKey?: string): ((value: string) => void) | null {
+    if (typeof spinKey === 'string') {
+      const resolver = this.exportResolvers.get(spinKey) ?? null
+      if (resolver) {
+        this.exportResolvers.delete(spinKey)
+      }
+      return resolver
+    }
+
     const firstEntry = this.exportResolvers.entries().next()
     if (firstEntry.done) {
       return null
     }
 
-    const [spinKey, resolver] = firstEntry.value
-    this.exportResolvers.delete(spinKey)
+    const [pendingSpinKey, resolver] = firstEntry.value
+    this.exportResolvers.delete(pendingSpinKey)
     return resolver
   }
 

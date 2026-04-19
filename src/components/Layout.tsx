@@ -7,7 +7,7 @@ import { useDocumentStore, useUIStore } from '../store'
 import { drawioProtocol } from '../utils/drawioProtocol'
 
 export default function Layout(): React.JSX.Element {
-  const { iframeReady, selectedIds, setXml, xml } = useDocumentStore()
+  const { iframeReady, selectedIds, xml } = useDocumentStore()
   const { rightPanelTab, setRightPanelTab } = useUIStore()
   const lastSyncedXmlRef = useRef('')
 
@@ -27,16 +27,6 @@ export default function Layout(): React.JSX.Element {
 
     void drawioProtocol.selectCells(selectedIds)
   }, [iframeReady, selectedIds])
-
-  useEffect(() => {
-    if (!iframeReady) {
-      return
-    }
-
-    drawioProtocol.onSave((nextXml) => {
-      setXml(nextXml)
-    })
-  }, [iframeReady, setXml])
 
   return (
     <div className="flex h-screen w-screen bg-gray-900 text-gray-100">

@@ -68,12 +68,21 @@ const applyGraphPatch = (xmlDoc: XmlDocument, graphPatch: GraphPatch): PatchResu
   }
 
   if (graphPatch.op === 'add_node' || graphPatch.op === 'add_group') {
+    if (findCell(xmlDoc, graphPatch.target)) {
+      return { success: false, affectedIds: [], error: `Cell ${graphPatch.target} already exists` }
+    }
+
     const cell = xmlDoc.createElement('mxCell')
     cell.setAttribute('id', graphPatch.target)
     cell.setAttribute('vertex', '1')
     cell.setAttribute('parent', String(graphPatch.payload?.parent ?? '1'))
+    if (graphPatch.op === 'add_group') {
+      cell.setAttribute('connectable', '0')
+    }
     if (typeof graphPatch.payload?.style === 'string') {
       cell.setAttribute('style', graphPatch.payload.style)
+    } else if (graphPatch.op === 'add_group') {
+      cell.setAttribute('style', 'group;whiteSpace=wrap;html=1;')
     }
 
     if (typeof graphPatch.payload?.label === 'string') {
@@ -93,6 +102,10 @@ const applyGraphPatch = (xmlDoc: XmlDocument, graphPatch: GraphPatch): PatchResu
   }
 
   if (graphPatch.op === 'add_edge') {
+    if (findCell(xmlDoc, graphPatch.target)) {
+      return { success: false, affectedIds: [], error: `Cell ${graphPatch.target} already exists` }
+    }
+
     const cell = xmlDoc.createElement('mxCell')
     cell.setAttribute('id', graphPatch.target)
     cell.setAttribute('edge', '1')
@@ -128,6 +141,26 @@ const applyGraphPatch = (xmlDoc: XmlDocument, graphPatch: GraphPatch): PatchResu
   }
 
   if (graphPatch.op === 'remove_node') {
+    const affectedIds = [graphPatch.target]
+    Array.from(xmlDoc.querySelectorAll(CELL_SELECTOR)).forEach((candidate) => {
+      if (
+        candidate.getAttribute('source') === graphPatch.target ||
+        candidate.getAttribute('target') === graphPatch.target ||
+        candidate.getAttribute('parent') === graphPatch.target
+      ) {
+        const candidateId = candidate.getAttribute('id')
+        if (candidateId) {
+          affectedIds.push(candidateId)
+        }
+        candidate.remove()
+      }
+    })
+
+    cell.remove()
+    return { success: true, affectedIds }
+  }
+
+  if (graphPatch.op === 'remove_edge') {
     cell.remove()
     return { success: true, affectedIds: [graphPatch.target] }
   }
@@ -173,6 +206,11 @@ const applyPropertyPatch = (xmlDoc: XmlDocument, propertyPatch: PropertyPatch): 
 
   const styleMap = parseStyle(cell.getAttribute('style') ?? '')
   Object.entries(propertyPatch.changes).forEach(([key, value]) => {
+    if (value === '' || value === null || value === undefined) {
+      styleMap.delete(key)
+      return
+    }
+
     styleMap.set(key, String(value))
   })
   cell.setAttribute('style', serializeStyle(styleMap))

@@ -48,6 +48,7 @@ const parseStructure = (xml: string): StructureNode[] => {
   const cells = Array.from(xmlDoc.querySelectorAll('mxCell'))
   const byId = new Map<string, StructureNode>()
   const parentMap = new Map<string, string>()
+  const childCounts = new Map<string, number>()
 
   cells.forEach((cell) => {
     const id = cell.getAttribute('id')
@@ -56,16 +57,11 @@ const parseStructure = (xml: string): StructureNode[] => {
     }
 
     const value = (cell.getAttribute('value') ?? '').trim()
-    const type: StructureNodeType =
-      cell.getAttribute('edge') === '1'
-        ? 'edge'
-        : cell.getAttribute('vertex') === '1'
-          ? cell.getAttribute('style')?.includes('shape=note')
-            ? 'annotation'
-            : cell.querySelector('mxGeometry')?.getAttribute('relative') === '1'
-              ? 'group'
-              : 'node'
-          : 'group'
+    const style = cell.getAttribute('style') ?? ''
+    const isEdge = cell.getAttribute('edge') === '1'
+    const isAnnotation = style.includes('shape=note')
+    const isGroup = /\b(group|swimlane|container)\b/.test(style)
+    const type: StructureNodeType = isEdge ? 'edge' : isAnnotation ? 'annotation' : isGroup ? 'group' : 'node'
 
     byId.set(id, {
       id,
@@ -77,12 +73,17 @@ const parseStructure = (xml: string): StructureNode[] => {
     const parent = cell.getAttribute('parent')
     if (parent) {
       parentMap.set(id, parent)
+      childCounts.set(parent, (childCounts.get(parent) ?? 0) + 1)
     }
   })
 
   const roots: StructureNode[] = []
 
   byId.forEach((node, id) => {
+    if (node.type === 'node' && (childCounts.get(id) ?? 0) > 0) {
+      node.type = 'group'
+    }
+
     const parentId = parentMap.get(id)
     const parentNode = parentId ? byId.get(parentId) : undefined
     if (parentNode) {

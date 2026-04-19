@@ -10,6 +10,7 @@ interface DiagramNode {
   fillColor: string
   strokeColor: string
   shape?: string
+  extraStyle?: string
 }
 
 type DiagramKind = 'architecture' | 'flowchart' | 'database' | 'microservices' | 'generic'
@@ -32,7 +33,7 @@ const sanitizeId = (value: string): string =>
   value
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '') || `node-${Date.now()}`
+    .replace(/^-+|-+$/g, '') || 'node'
 
 const titleCase = (value: string): string =>
   value
@@ -103,14 +104,31 @@ const detectKind = (prompt: string): DiagramKind => {
   return 'generic'
 }
 
+const ensureUniqueNodeIds = (labels: string[]): Array<{ id: string; label: string }> => {
+  const counts = new Map<string, number>()
+
+  return labels.map((label) => {
+    const baseId = sanitizeId(label)
+    const nextCount = (counts.get(baseId) ?? 0) + 1
+    counts.set(baseId, nextCount)
+
+    return {
+      id: nextCount === 1 ? baseId : `${baseId}-${nextCount}`,
+      label,
+    }
+  })
+}
+
 const buildNodes = (labels: string[], kind: DiagramKind): DiagramNode[] =>
-  labels.map((label, index) => {
+  ensureUniqueNodeIds(labels).map(({ id, label }, index) => {
     const [fillColor, strokeColor] = colorPairs[index % colorPairs.length]
     const row = Math.floor(index / 3)
     const column = index % 3
+    const isDecision = kind === 'flowchart' && /decision|approve|valid|check|review|condition|是否|审批/i.test(label)
+    const isTerminator = kind === 'flowchart' && /start|end|begin|finish|结束|开始/i.test(label)
 
     return {
-      id: sanitizeId(label),
+      id,
       label: titleCase(label),
       x: 80 + column * 260,
       y: 90 + row * 160,
@@ -118,7 +136,15 @@ const buildNodes = (labels: string[], kind: DiagramKind): DiagramNode[] =>
       height: 72,
       fillColor,
       strokeColor,
-      shape: kind === 'database' ? 'shape=partialRectangle;top=0;bottom=0;' : undefined,
+      shape:
+        kind === 'database'
+          ? 'shape=partialRectangle;top=0;bottom=0;'
+          : isDecision
+            ? 'rhombus;'
+            : isTerminator
+              ? 'ellipse;'
+              : undefined,
+      extraStyle: kind === 'database' ? 'whiteSpace=wrap;html=1;' : undefined,
     }
   })
 
@@ -221,7 +247,7 @@ export function generateFromPrompt(prompt: string): PatchProposal {
       y: node.y,
       width: node.width,
       height: node.height,
-      style: `${baseNodeStyle}${node.shape ?? ''}`,
+      style: `${baseNodeStyle}${node.shape ?? ''}${node.extraStyle ?? ''}`,
     },
   }))
 

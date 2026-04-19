@@ -41,7 +41,7 @@ export const useHistoryStore = create<HistoryStore>()(
         }
 
         const targetVersion = get().versions[targetIndex]
-        useDocumentStore.getState().setXml(targetVersion.snapshot)
+        useDocumentStore.getState().loadXml(targetVersion.snapshot)
 
         set(
           (state) => ({

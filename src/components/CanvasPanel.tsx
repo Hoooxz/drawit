@@ -45,9 +45,17 @@ export default function CanvasPanel(): React.JSX.Element {
       setSelectedIds(ids)
     }
 
-    drawioProtocol.onInit(handleInit)
-    drawioProtocol.onSave(handleSave)
-    drawioProtocol.onSelect(handleSelect)
+    const offInit = drawioProtocol.onInit(handleInit)
+    const offSave = drawioProtocol.onSave(handleSave)
+    const offSelect = drawioProtocol.onSelect(handleSelect)
+
+    return () => {
+      offInit()
+      offSave()
+      offSelect()
+      setIframeReady(false)
+      drawioProtocol.destroy()
+    }
   }, [loadXml, setIframeReady, setSelectedIds, setXml])
 
   const selectedLocked = selectedIds.every((id) => lockedIds.includes(id))
@@ -91,48 +99,72 @@ export default function CanvasPanel(): React.JSX.Element {
   }
 
   const handleOpenFile = async (): Promise<void> => {
-    const result = await window.electronAPI.openFile({
-      filters: [
-        { name: 'Draw.io files', extensions: ['drawio', 'xml'] },
-        { name: 'All files', extensions: ['*'] },
-      ],
-    })
-
-    if (result.canceled || typeof result.content !== 'string') {
+    if (!window.electronAPI) {
       return
     }
 
-    await drawioProtocol.load(result.content)
-    loadXml(result.content)
+    try {
+      const result = await window.electronAPI.openFile({
+        filters: [
+          { name: 'Draw.io files', extensions: ['drawio', 'xml'] },
+          { name: 'All files', extensions: ['*'] },
+        ],
+      })
+
+      if (result.canceled || typeof result.content !== 'string') {
+        return
+      }
+
+      await drawioProtocol.load(result.content)
+      loadXml(result.content)
+    } catch (error) {
+      console.error('Failed to open file', error)
+    }
   }
 
   const handleSaveFile = async (): Promise<void> => {
-    const currentXml = await drawioProtocol.export('xml')
-    if (!currentXml.trim()) {
+    if (!window.electronAPI) {
       return
     }
 
-    const result = await window.electronAPI.saveFile({
-      content: currentXml,
-      defaultPath: 'diagram.drawio',
-    })
+    try {
+      const currentXml = await drawioProtocol.export('xml')
+      if (!currentXml.trim()) {
+        return
+      }
 
-    if (!result.canceled) {
-      markSaved()
+      const result = await window.electronAPI.saveFile({
+        content: currentXml,
+        defaultPath: 'diagram.drawio',
+      })
+
+      if (!result.canceled) {
+        markSaved()
+      }
+    } catch (error) {
+      console.error('Failed to save file', error)
     }
   }
 
   const handleExport = async (format: 'png' | 'svg' | 'xml'): Promise<void> => {
-    const exportedContent = await drawioProtocol.export(format)
-    if (!exportedContent) {
+    if (!window.electronAPI) {
       return
     }
 
-    const extension = format
-    await window.electronAPI.saveFile({
-      content: exportedContent,
-      defaultPath: `diagram.${extension}`,
-    })
+    try {
+      const exportedContent = await drawioProtocol.export(format)
+      if (!exportedContent) {
+        return
+      }
+
+      const extension = format
+      await window.electronAPI.saveFile({
+        content: exportedContent,
+        defaultPath: `diagram.${extension}`,
+      })
+    } catch (error) {
+      console.error(`Failed to export ${format}`, error)
+    }
   }
 
   return (
