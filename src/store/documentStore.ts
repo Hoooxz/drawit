@@ -11,9 +11,11 @@ export interface DocumentState {
 
 export interface DocumentActions {
   setXml: (xml: string) => void
+  loadXml: (xml: string) => void
   setSelectedIds: (selectedIds: string[]) => void
   toggleLock: (id: string) => void
   setIframeReady: (iframeReady: boolean) => void
+  markSaved: () => void
   resetDocument: () => void
 }
 
@@ -41,6 +43,18 @@ export const useDocumentStore = create<DocumentStore>()(
           'document/setXml',
         )
       },
+      loadXml: (xml: string) => {
+        set(
+          {
+            xml,
+            isDirty: false,
+            selectedIds: [],
+            lockedIds: [],
+          },
+          false,
+          'document/loadXml',
+        )
+      },
       setSelectedIds: (selectedIds: string[]) => {
         set({ selectedIds }, false, 'document/setSelectedIds')
       },
@@ -59,6 +73,9 @@ export const useDocumentStore = create<DocumentStore>()(
       },
       setIframeReady: (iframeReady: boolean) => {
         set({ iframeReady }, false, 'document/setIframeReady')
+      },
+      markSaved: () => {
+        set({ isDirty: false }, false, 'document/markSaved')
       },
       resetDocument: () => {
         set({ ...initialState }, false, 'document/resetDocument')

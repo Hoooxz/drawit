@@ -3,19 +3,11 @@ import ChatPanel from './ChatPanel'
 import CanvasPanel from './CanvasPanel'
 import HistoryPanel from './HistoryPanel'
 import StructurePanel from './StructurePanel'
-import { useChatStore, useDocumentStore, useHistoryStore, useUIStore } from '../store'
-import { buildSnapshot } from '../utils/snapshotBuilder'
-import { compilePatches } from '../utils/patchCompiler'
+import { useDocumentStore, useUIStore } from '../store'
 import { drawioProtocol } from '../utils/drawioProtocol'
 
-const lastPatchMessageRefState = {
-  timestamp: 0,
-}
-
 export default function Layout(): React.JSX.Element {
-  const { messages } = useChatStore()
-  const { iframeReady, lockedIds, selectedIds, setXml, xml } = useDocumentStore()
-  const { addVersion, versions } = useHistoryStore()
+  const { iframeReady, selectedIds, setXml, xml } = useDocumentStore()
   const { rightPanelTab, setRightPanelTab } = useUIStore()
   const lastSyncedXmlRef = useRef('')
 
@@ -35,74 +27,6 @@ export default function Layout(): React.JSX.Element {
 
     void drawioProtocol.selectCells(selectedIds)
   }, [iframeReady, selectedIds])
-
-  useEffect(() => {
-    if (!iframeReady) {
-      return
-    }
-
-    const currentXml = xml.trim()
-    if (currentXml.length === 0) {
-      return
-    }
-
-    const latestMessage = [...messages]
-      .reverse()
-      .find((message) => message.role === 'assistant' && message.patches !== undefined)
-
-    if (!latestMessage || latestMessage.timestamp === lastPatchMessageRefState.timestamp) {
-      return
-    }
-
-    lastPatchMessageRefState.timestamp = latestMessage.timestamp
-
-    const { newXml, results } = compilePatches(
-      currentXml,
-      latestMessage.patches?.graphPatches ?? [],
-      latestMessage.patches?.propertyPatches ?? [],
-      latestMessage.patches?.editorCommands ?? [],
-    )
-
-    if (results.some((result) => !result.success)) {
-      return
-    }
-
-    setXml(newXml)
-
-    const snapshot = buildSnapshot({
-      xml: newXml,
-      selectedIds,
-      lockedIds,
-      chatHistory: messages.slice(-6).map((message) => ({
-        role: message.role,
-        content: message.content,
-      })),
-      recentVersions: versions.slice(-4).map((version) => ({
-        id: version.id,
-        intent: version.intent,
-      })),
-    })
-
-    const patches = latestMessage.patches
-    if (!patches) return
-
-    addVersion({
-      timestamp: latestMessage.timestamp,
-      trigger: 'ai',
-      intent: latestMessage.content,
-      patches,
-      snapshot,
-    })
-
-    patches.editorCommands.forEach((command) => {
-      if (command.cmd === 'fit') {
-        drawioProtocol.resetView()
-      }
-      if (command.cmd === 'zoom') {
-        drawioProtocol.zoomIn()
-      }
-    })
-  }, [addVersion, iframeReady, lockedIds, messages, selectedIds, setXml, versions, xml])
 
   useEffect(() => {
     if (!iframeReady) {

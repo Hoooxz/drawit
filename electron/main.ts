@@ -4,6 +4,45 @@ import fs from 'fs'
 
 let mainWindow: BrowserWindow | null
 
+interface FileDialogFilter {
+  name: string
+  extensions: string[]
+}
+
+interface OpenFileOptions {
+  filters?: FileDialogFilter[]
+}
+
+const defaultOpenFilters: FileDialogFilter[] = [
+  { name: 'Draw.io files', extensions: ['drawio', 'xml'] },
+  { name: 'Images', extensions: ['png', 'svg', 'jpg', 'jpeg', 'webp'] },
+  { name: 'Text files', extensions: ['txt', 'md'] },
+  { name: 'All files', extensions: ['*'] },
+]
+
+const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.webp'])
+
+const readFileForRenderer = (filePath: string): string => {
+  const extension = path.extname(filePath).toLowerCase()
+  if (imageExtensions.has(extension)) {
+    const mimeType = extension === '.png' ? 'image/png' : extension === '.webp' ? 'image/webp' : 'image/jpeg'
+    const base64 = fs.readFileSync(filePath).toString('base64')
+    return `data:${mimeType};base64,${base64}`
+  }
+
+  return fs.readFileSync(filePath, 'utf-8')
+}
+
+const writeRendererContent = (filePath: string, content: string): void => {
+  if (content.startsWith('data:image/png;base64,')) {
+    const base64 = content.replace('data:image/png;base64,', '')
+    fs.writeFileSync(filePath, Buffer.from(base64, 'base64'))
+    return
+  }
+
+  fs.writeFileSync(filePath, content, 'utf-8')
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1600,
@@ -26,21 +65,17 @@ function createWindow() {
 }
 
 // IPC handlers
-ipcMain.handle('dialog:openFile', async () => {
+ipcMain.handle('dialog:openFile', async (_event, options?: OpenFileOptions) => {
   if (!mainWindow) return { canceled: true }
   const result = await dialog.showOpenDialog(mainWindow, {
     properties: ['openFile'],
-    filters: [
-      { name: 'Draw.io files', extensions: ['drawio', 'xml'] },
-      { name: 'Images', extensions: ['png', 'svg', 'jpg'] },
-      { name: 'All files', extensions: ['*'] },
-    ],
+    filters: options?.filters ?? defaultOpenFilters,
   })
   if (result.canceled || result.filePaths.length === 0) {
     return { canceled: true }
   }
   const filePath = result.filePaths[0]
-  const content = fs.readFileSync(filePath, 'utf-8')
+  const content = readFileForRenderer(filePath)
   return { canceled: false, filePath, content }
 })
 
@@ -58,18 +93,22 @@ ipcMain.handle('dialog:saveFile', async (_event, { content, defaultPath }: { con
   if (result.canceled || !result.filePath) {
     return { canceled: true }
   }
-  fs.writeFileSync(result.filePath, content, 'utf-8')
+  writeRendererContent(result.filePath, content)
   return { canceled: false, filePath: result.filePath }
 })
 
 ipcMain.handle('fs:readFile', async (_event, filePath: string) => {
   try {
-    const content = fs.readFileSync(filePath, 'utf-8')
+    const content = readFileForRenderer(filePath)
     return { success: true, content }
   } catch (error) {
     return { success: false, error: String(error) }
   }
 })
+
+ipcMain.handle('config:get', async () => ({
+  openAIApiKey: process.env.VITE_OPENAI_API_KEY ?? process.env.OPENAI_API_KEY,
+}))
 
 app.whenReady().then(createWindow)
 app.on('window-all-closed', () => {

@@ -67,11 +67,14 @@ const applyGraphPatch = (xmlDoc: XmlDocument, graphPatch: GraphPatch): PatchResu
     return { success: false, affectedIds: [], error: 'Missing XML root element' }
   }
 
-  if (graphPatch.op === 'add_node') {
+  if (graphPatch.op === 'add_node' || graphPatch.op === 'add_group') {
     const cell = xmlDoc.createElement('mxCell')
     cell.setAttribute('id', graphPatch.target)
     cell.setAttribute('vertex', '1')
     cell.setAttribute('parent', String(graphPatch.payload?.parent ?? '1'))
+    if (typeof graphPatch.payload?.style === 'string') {
+      cell.setAttribute('style', graphPatch.payload.style)
+    }
 
     if (typeof graphPatch.payload?.label === 'string') {
       cell.setAttribute('value', graphPatch.payload.label)
@@ -89,6 +92,36 @@ const applyGraphPatch = (xmlDoc: XmlDocument, graphPatch: GraphPatch): PatchResu
     return { success: true, affectedIds: [graphPatch.target] }
   }
 
+  if (graphPatch.op === 'add_edge') {
+    const cell = xmlDoc.createElement('mxCell')
+    cell.setAttribute('id', graphPatch.target)
+    cell.setAttribute('edge', '1')
+    cell.setAttribute('parent', String(graphPatch.payload?.parent ?? '1'))
+    if (typeof graphPatch.payload?.source === 'string') {
+      cell.setAttribute('source', graphPatch.payload.source)
+    }
+    if (typeof graphPatch.payload?.target === 'string') {
+      cell.setAttribute('target', graphPatch.payload.target)
+    }
+    if (typeof graphPatch.payload?.label === 'string') {
+      cell.setAttribute('value', graphPatch.payload.label)
+    }
+    cell.setAttribute(
+      'style',
+      typeof graphPatch.payload?.style === 'string'
+        ? graphPatch.payload.style
+        : 'edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;',
+    )
+
+    const geometry = xmlDoc.createElement('mxGeometry')
+    geometry.setAttribute('relative', '1')
+    geometry.setAttribute('as', 'geometry')
+    cell.appendChild(geometry)
+    root.appendChild(cell)
+
+    return { success: true, affectedIds: [graphPatch.target] }
+  }
+
   const cell = findCell(xmlDoc, graphPatch.target)
   if (!cell) {
     return { success: false, affectedIds: [], error: `Cell ${graphPatch.target} not found` }
@@ -99,9 +132,12 @@ const applyGraphPatch = (xmlDoc: XmlDocument, graphPatch: GraphPatch): PatchResu
     return { success: true, affectedIds: [graphPatch.target] }
   }
 
-  if (graphPatch.op === 'update_node') {
+  if (graphPatch.op === 'update_node' || graphPatch.op === 'update_group') {
     if (typeof graphPatch.payload?.label === 'string') {
       cell.setAttribute('value', graphPatch.payload.label)
+    }
+    if (typeof graphPatch.payload?.style === 'string') {
+      cell.setAttribute('style', graphPatch.payload.style)
     }
     if (graphPatch.payload) {
       setGeometryFields(xmlDoc, cell, graphPatch.payload)

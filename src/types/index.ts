@@ -28,6 +28,15 @@ export interface PatchProposal {
   editorCommands: EditorCommand[]
 }
 
+export interface ChatAttachment {
+  name: string
+  path?: string
+  kind: 'text' | 'image' | 'diagram' | 'other'
+  content?: string
+}
+
+export type ChatMessageStatus = 'pending' | 'approved' | 'ignored' | 'applied'
+
 export interface VersionRecord {
   id: string
   timestamp: number
@@ -38,8 +47,12 @@ export interface VersionRecord {
 }
 
 export interface ChatMessage {
+  id: string
   role: 'user' | 'assistant' | 'system'
   content: string
   timestamp: number
+  attachments?: ChatAttachment[]
   patches?: PatchProposal
+  previewLines?: string[]
+  status?: ChatMessageStatus
 }

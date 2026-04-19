@@ -1,15 +1,24 @@
 import React, { useEffect, useRef } from 'react'
-import { LoaderCircle, Lock, RotateCcw, Unlock, ZoomIn, ZoomOut } from 'lucide-react'
+import { Download, FileDown, FileUp, LoaderCircle, Lock, RotateCcw, Save, Unlock, ZoomIn, ZoomOut } from 'lucide-react'
 import { drawioProtocol } from '../utils/drawioProtocol'
 import { useDocumentStore, useUIStore } from '../store'
+import { blankDiagram } from '../utils/templates'
 
 const DRAWIO_URL = 'https://embed.diagrams.net/?embed=1&proto=json&configure=1&splash=0'
 
-const EMPTY_DIAGRAM_XML = `<mxGraphModel dx="1426" dy="794" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1200" math="0" shadow="0"><root><mxCell id="0" /><mxCell id="1" parent="0" /></root></mxGraphModel>`
-
 export default function CanvasPanel(): React.JSX.Element {
   const iframeRef = useRef<HTMLIFrameElement>(null)
-  const { iframeReady, selectedIds, lockedIds, setIframeReady, setSelectedIds, toggleLock, setXml } = useDocumentStore()
+  const {
+    iframeReady,
+    selectedIds,
+    lockedIds,
+    setIframeReady,
+    setSelectedIds,
+    toggleLock,
+    setXml,
+    loadXml,
+    markSaved,
+  } = useDocumentStore()
   const { zoom, setZoom } = useUIStore()
 
   useEffect(() => {
@@ -22,8 +31,9 @@ export default function CanvasPanel(): React.JSX.Element {
 
     const handleInit = (): void => {
       setIframeReady(true)
-      void drawioProtocol.load(EMPTY_DIAGRAM_XML).then(() => {
-        setXml(EMPTY_DIAGRAM_XML)
+      const initialXml = blankDiagram()
+      void drawioProtocol.load(initialXml).then(() => {
+        loadXml(initialXml)
       })
     }
 
@@ -38,7 +48,7 @@ export default function CanvasPanel(): React.JSX.Element {
     drawioProtocol.onInit(handleInit)
     drawioProtocol.onSave(handleSave)
     drawioProtocol.onSelect(handleSelect)
-  }, [setIframeReady, setSelectedIds, setXml])
+  }, [loadXml, setIframeReady, setSelectedIds, setXml])
 
   const selectedLocked = selectedIds.every((id) => lockedIds.includes(id))
 
@@ -80,6 +90,50 @@ export default function CanvasPanel(): React.JSX.Element {
     setZoom(1)
   }
 
+  const handleOpenFile = async (): Promise<void> => {
+    const result = await window.electronAPI.openFile({
+      filters: [
+        { name: 'Draw.io files', extensions: ['drawio', 'xml'] },
+        { name: 'All files', extensions: ['*'] },
+      ],
+    })
+
+    if (result.canceled || typeof result.content !== 'string') {
+      return
+    }
+
+    loadXml(result.content)
+  }
+
+  const handleSaveFile = async (): Promise<void> => {
+    const currentXml = await drawioProtocol.export('xml')
+    if (!currentXml.trim()) {
+      return
+    }
+
+    const result = await window.electronAPI.saveFile({
+      content: currentXml,
+      defaultPath: 'diagram.drawio',
+    })
+
+    if (!result.canceled) {
+      markSaved()
+    }
+  }
+
+  const handleExport = async (format: 'png' | 'svg'): Promise<void> => {
+    const exportedContent = await drawioProtocol.export(format)
+    if (!exportedContent) {
+      return
+    }
+
+    const extension = format === 'png' ? 'png' : 'svg'
+    await window.electronAPI.saveFile({
+      content: exportedContent,
+      defaultPath: `diagram.${extension}`,
+    })
+  }
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-11 items-center justify-between border-b border-gray-700 bg-gray-800 px-3">
@@ -90,6 +144,39 @@ export default function CanvasPanel(): React.JSX.Element {
           </span>
         </div>
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => void handleOpenFile()}
+            className="rounded p-1.5 text-gray-200 transition hover:bg-gray-700"
+            title="打开"
+          >
+            <FileUp size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleSaveFile()}
+            className="rounded p-1.5 text-gray-200 transition hover:bg-gray-700"
+            title="保存"
+          >
+            <Save size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExport('png')}
+            className="rounded p-1.5 text-gray-200 transition hover:bg-gray-700"
+            title="导出 PNG"
+          >
+            <Download size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExport('svg')}
+            className="rounded p-1.5 text-gray-200 transition hover:bg-gray-700"
+            title="导出 SVG"
+          >
+            <FileDown size={14} />
+          </button>
+          <div className="mx-1 h-4 w-px bg-gray-600" />
           <button
             type="button"
             onClick={handleZoomIn}
