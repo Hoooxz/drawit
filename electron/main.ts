@@ -106,9 +106,9 @@ ipcMain.handle('fs:readFile', async (_event, filePath: string) => {
   }
 })
 
-ipcMain.handle('config:get', async () => ({
-  openAIApiKey: process.env.VITE_OPENAI_API_KEY ?? process.env.OPENAI_API_KEY,
-}))
+ipcMain.handle('config:get', () => {
+  return { openAIApiKey: process.env.VITE_OPENAI_API_KEY || '' }
+})
 
 app.whenReady().then(createWindow)
 app.on('window-all-closed', () => {

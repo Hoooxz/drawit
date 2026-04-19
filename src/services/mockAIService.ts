@@ -9,6 +9,15 @@ interface DiagramNode {
   height: number
   fillColor: string
   strokeColor: string
+  shape?: string
+}
+
+type DiagramKind = 'architecture' | 'flowchart' | 'database' | 'microservices' | 'generic'
+
+interface DiagramBlueprint {
+  kind: DiagramKind
+  labels: string[]
+  edges: Array<{ source: string; target: string; label?: string }>
 }
 
 const colorPairs = [
@@ -32,43 +41,69 @@ const titleCase = (value: string): string =>
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ')
 
-const extractItems = (prompt: string): string[] => {
-  const normalized = prompt
-    .replace(/\band\b/gi, ',')
-    .replace(/[，、]/g, ',')
-    .replace(/\bwith\b/gi, ',')
-    .replace(/\binclude\b/gi, ',')
+const baseNodeStyle =
+  'rounded=1;whiteSpace=wrap;html=1;shadow=0;strokeWidth=2;fontSize=14;spacing=8;'
 
-  const splitItems = normalized
+const edgeStyle = 'edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;'
+
+const stopWords = /\b(create|build|make|draw|generate|design|show|a|an|the|simple|diagram|for|of|using)\b/gi
+
+const normalizeToken = (value: string): string =>
+  value
+    .replace(stopWords, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+const uniqueLabels = (labels: string[]): string[] =>
+  Array.from(
+    new Set(
+      labels
+        .map((label) => normalizeToken(label))
+        .filter(Boolean)
+        .map((label) => titleCase(label)),
+    ),
+  )
+
+const extractList = (prompt: string): string[] => {
+  const normalized = prompt
+    .replace(/[，、]/g, ',')
+    .replace(/\band\b/gi, ',')
+    .replace(/\bwith\b/gi, ',')
+    .replace(/\binclude(?:s|d)?\b/gi, ',')
+    .replace(/\bconsists? of\b/gi, ',')
+
+  const directList = normalized
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean)
 
-  const candidates = splitItems.flatMap((item) => {
-    const match = item.match(/(?:diagram|with|of|including)\s+(.+)/i)
-    if (match?.[1]) {
-      return match[1]
-        .split(/\s+/)
-        .join(' ')
-        .split(/\s{2,}/)
-        .map((part) => part.trim())
-    }
-    return [item]
+  const extracted = directList.flatMap((item) => {
+    const match = item.match(/(?:for|of|showing|containing|containing the)\s+(.+)/i)
+    return match?.[1] ? [match[1].trim()] : [item]
   })
 
-  const cleaned = candidates
-    .map((item) =>
-      item
-        .replace(/\b(create|build|make|draw|a|an|the|simple|architecture|diagram|flowchart)\b/gi, '')
-        .trim(),
-    )
-    .filter(Boolean)
-
-  const unique = Array.from(new Set(cleaned))
-  return unique.length > 0 ? unique : ['Client', 'Service', 'Database']
+  const labels = uniqueLabels(extracted)
+  return labels.length > 0 ? labels : ['Client', 'API', 'Database']
 }
 
-const buildNodes = (labels: string[]): DiagramNode[] =>
+const detectKind = (prompt: string): DiagramKind => {
+  const lower = prompt.toLowerCase()
+  if (/\bmicroservices?\b/.test(lower)) {
+    return 'microservices'
+  }
+  if (/\bdatabase|erd|schema|table\b/.test(lower)) {
+    return 'database'
+  }
+  if (/\bflowchart|workflow|decision|process\b/.test(lower)) {
+    return 'flowchart'
+  }
+  if (/\barchitecture|system design|infra|deployment\b/.test(lower)) {
+    return 'architecture'
+  }
+  return 'generic'
+}
+
+const buildNodes = (labels: string[], kind: DiagramKind): DiagramNode[] =>
   labels.map((label, index) => {
     const [fillColor, strokeColor] = colorPairs[index % colorPairs.length]
     const row = Math.floor(index / 3)
@@ -83,12 +118,99 @@ const buildNodes = (labels: string[]): DiagramNode[] =>
       height: 72,
       fillColor,
       strokeColor,
+      shape: kind === 'database' ? 'shape=partialRectangle;top=0;bottom=0;' : undefined,
     }
   })
 
+const buildBlueprint = (prompt: string): DiagramBlueprint => {
+  const kind = detectKind(prompt)
+
+  if (kind === 'microservices') {
+    const labels = [
+      'API Gateway',
+      'Auth Service',
+      'User Service',
+      'Order Service',
+      'Notification Service',
+      'Shared Database',
+    ]
+
+    return {
+      kind,
+      labels,
+      edges: [
+        { source: 'API Gateway', target: 'Auth Service', label: 'auth' },
+        { source: 'API Gateway', target: 'User Service', label: 'users' },
+        { source: 'API Gateway', target: 'Order Service', label: 'orders' },
+        { source: 'Order Service', target: 'Notification Service', label: 'events' },
+        { source: 'Auth Service', target: 'Shared Database' },
+        { source: 'User Service', target: 'Shared Database' },
+        { source: 'Order Service', target: 'Shared Database' },
+      ],
+    }
+  }
+
+  if (kind === 'database') {
+    const labels = ['Users', 'Orders', 'Products', 'Payments']
+    return {
+      kind,
+      labels,
+      edges: [
+        { source: 'Users', target: 'Orders', label: 'places' },
+        { source: 'Orders', target: 'Products', label: 'contains' },
+        { source: 'Orders', target: 'Payments', label: 'paid by' },
+      ],
+    }
+  }
+
+  if (kind === 'flowchart') {
+    const requested = extractList(prompt)
+    const labels =
+      requested.length >= 3
+        ? requested
+        : uniqueLabels(['Start', 'Validate Request', 'Process Data', 'Decision', 'End'])
+
+    const edges = labels.slice(1).map((label, index) => ({
+      source: labels[index],
+      target: label,
+      label: index === 2 && labels.some((item) => item === 'Decision') ? 'next' : '',
+    }))
+
+    return { kind, labels, edges }
+  }
+
+  if (kind === 'architecture') {
+    const requested = extractList(prompt)
+    const labels =
+      requested.length >= 3
+        ? requested
+        : ['Client', 'Load Balancer', 'API Service', 'Worker', 'Database']
+
+    const edges = labels.slice(1).map((label, index) => ({
+      source: labels[index],
+      target: label,
+      label: '',
+    }))
+
+    return { kind, labels, edges }
+  }
+
+  const labels = extractList(prompt)
+  return {
+    kind,
+    labels,
+    edges: labels.slice(1).map((label, index) => ({
+      source: labels[index],
+      target: label,
+      label: '',
+    })),
+  }
+}
+
 export function generateFromPrompt(prompt: string): PatchProposal {
-  const labels = extractItems(prompt)
-  const nodes = buildNodes(labels)
+  const blueprint = buildBlueprint(prompt)
+  const nodes = buildNodes(blueprint.labels, blueprint.kind)
+  const nodeIdByLabel = new Map(nodes.map((node) => [node.label, node.id]))
 
   const graphPatches = nodes.map((node) => ({
     op: 'add_node' as const,
@@ -99,6 +221,7 @@ export function generateFromPrompt(prompt: string): PatchProposal {
       y: node.y,
       width: node.width,
       height: node.height,
+      style: `${baseNodeStyle}${node.shape ?? ''}`,
     },
   }))
 
@@ -114,16 +237,26 @@ export function generateFromPrompt(prompt: string): PatchProposal {
     },
   }))
 
-  const edgePatches = nodes.slice(1).map((node, index) => ({
-    op: 'add_edge' as const,
-    target: `edge-${nodes[index].id}-${node.id}`,
-    payload: {
-      source: nodes[index].id,
-      target: node.id,
-      label: '',
-      style: 'edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;',
-    },
-  }))
+  const edgePatches = blueprint.edges.flatMap((edge, index) => {
+    const sourceId = nodeIdByLabel.get(titleCase(edge.source))
+    const targetId = nodeIdByLabel.get(titleCase(edge.target))
+    if (!sourceId || !targetId) {
+      return []
+    }
+
+    return [
+      {
+        op: 'add_edge' as const,
+        target: `edge-${index + 1}-${sourceId}-${targetId}`,
+        payload: {
+          source: sourceId,
+          target: targetId,
+          label: edge.label ?? '',
+          style: edgeStyle,
+        },
+      },
+    ]
+  })
 
   return {
     graphPatches: [...graphPatches, ...edgePatches],

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react'
-import { Download, FileDown, FileUp, LoaderCircle, Lock, RotateCcw, Save, Unlock, ZoomIn, ZoomOut } from 'lucide-react'
+import { ChevronDown, Download, FolderOpen, LoaderCircle, Lock, RotateCcw, Save, Unlock, ZoomIn, ZoomOut } from 'lucide-react'
 import { drawioProtocol } from '../utils/drawioProtocol'
 import { useDocumentStore, useUIStore } from '../store'
 import { blankDiagram } from '../utils/templates'
@@ -102,6 +102,7 @@ export default function CanvasPanel(): React.JSX.Element {
       return
     }
 
+    await drawioProtocol.load(result.content)
     loadXml(result.content)
   }
 
@@ -121,13 +122,13 @@ export default function CanvasPanel(): React.JSX.Element {
     }
   }
 
-  const handleExport = async (format: 'png' | 'svg'): Promise<void> => {
+  const handleExport = async (format: 'png' | 'svg' | 'xml'): Promise<void> => {
     const exportedContent = await drawioProtocol.export(format)
     if (!exportedContent) {
       return
     }
 
-    const extension = format === 'png' ? 'png' : 'svg'
+    const extension = format
     await window.electronAPI.saveFile({
       content: exportedContent,
       defaultPath: `diagram.${extension}`,
@@ -144,39 +145,6 @@ export default function CanvasPanel(): React.JSX.Element {
           </span>
         </div>
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => void handleOpenFile()}
-            className="rounded p-1.5 text-gray-200 transition hover:bg-gray-700"
-            title="打开"
-          >
-            <FileUp size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleSaveFile()}
-            className="rounded p-1.5 text-gray-200 transition hover:bg-gray-700"
-            title="保存"
-          >
-            <Save size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleExport('png')}
-            className="rounded p-1.5 text-gray-200 transition hover:bg-gray-700"
-            title="导出 PNG"
-          >
-            <Download size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleExport('svg')}
-            className="rounded p-1.5 text-gray-200 transition hover:bg-gray-700"
-            title="导出 SVG"
-          >
-            <FileDown size={14} />
-          </button>
-          <div className="mx-1 h-4 w-px bg-gray-600" />
           <button
             type="button"
             onClick={handleZoomIn}
@@ -201,6 +169,59 @@ export default function CanvasPanel(): React.JSX.Element {
           >
             <RotateCcw size={14} />
           </button>
+          <div className="mx-1 h-4 w-px bg-gray-600" />
+          <button
+            type="button"
+            onClick={() => void handleOpenFile()}
+            className="flex items-center gap-1 rounded px-2 py-1.5 text-gray-200 transition hover:bg-gray-700"
+            title="打开"
+          >
+            <FolderOpen size={14} />
+            <span className="text-xs">Open</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleSaveFile()}
+            className="flex items-center gap-1 rounded px-2 py-1.5 text-gray-200 transition hover:bg-gray-700"
+            title="保存"
+          >
+            <Save size={14} />
+            <span className="text-xs">Save</span>
+          </button>
+          <div className="group relative">
+            <button
+              type="button"
+              className="flex items-center gap-1 rounded px-2 py-1.5 text-gray-200 transition hover:bg-gray-700"
+              title="导出"
+            >
+              <Download size={14} />
+              <span className="text-xs">Export</span>
+              <ChevronDown size={12} />
+            </button>
+            <div className="absolute right-0 top-full z-20 mt-1 hidden min-w-28 rounded-md border border-gray-700 bg-gray-850 p-1 shadow-lg group-hover:block">
+              <button
+                type="button"
+                onClick={() => void handleExport('png')}
+                className="block w-full rounded px-2 py-1.5 text-left text-xs text-gray-200 transition hover:bg-gray-700"
+              >
+                Export PNG
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExport('svg')}
+                className="block w-full rounded px-2 py-1.5 text-left text-xs text-gray-200 transition hover:bg-gray-700"
+              >
+                Export SVG
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExport('xml')}
+                className="block w-full rounded px-2 py-1.5 text-left text-xs text-gray-200 transition hover:bg-gray-700"
+              >
+                Export XML
+              </button>
+            </div>
+          </div>
           <div className="mx-1 h-4 w-px bg-gray-600" />
           <button
             type="button"
